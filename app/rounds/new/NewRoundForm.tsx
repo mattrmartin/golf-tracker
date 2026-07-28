@@ -5,6 +5,7 @@ import { Controller, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import posthog from "posthog-js";
 import { Popover } from "@base-ui/react/popover";
 import { CalendarIcon, ChevronDownIcon, FlagIcon, MapPinIcon, PlusIcon } from "lucide-react";
 import {
@@ -182,8 +183,14 @@ export function NewRoundForm({ courses }: { courses: CourseOption[] }) {
   async function onSubmit(data: RoundInsert) {
     try {
       const { id } = await createRound(data);
+      posthog.capture("round_started", {
+        starting_hole: data.starting_hole,
+        has_course: data.course_id != null,
+        has_tee: data.tee_id != null,
+      });
       router.push(`/rounds/${id}/log`);
     } catch (err) {
+      posthog.captureException(err);
       toast.error(err instanceof Error ? err.message : "Failed to create round.");
     }
   }

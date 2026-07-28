@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { OWNER_COOKIE } from "@/lib/auth/owner";
+import { getPostHogClient } from "@/lib/posthog-server";
+import { V1_USER_ID } from "@/lib/constants";
 
 /**
  * Owner unlock/lock for the read-only portfolio model.
@@ -28,6 +30,14 @@ export async function GET(req: NextRequest) {
       path: "/",
       maxAge: 60 * 60 * 24 * 365, // a year
     });
+    const posthog = getPostHogClient();
+    if (posthog) {
+      posthog.capture({
+        distinctId: V1_USER_ID,
+        event: "owner_authenticated",
+      });
+      await posthog.flush();
+    }
   }
   return res;
 }
