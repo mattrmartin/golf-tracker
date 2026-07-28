@@ -12,6 +12,7 @@ import { createPracticeSession } from "@/actions/practice";
 import { fmtVsPar, fmtSg } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import posthog from "posthog-js";
 
 function todayString() {
   const d = new Date();
@@ -60,9 +61,16 @@ export function PracticeEntryFlow({ game }: { game: PracticeGame }) {
         station.map((s, bi) => ({ station_index: si, ball_index: bi, strokes: s })),
       );
       await createPracticeSession({ game_id: game.id, played_on: playedOn, results });
+      posthog.capture("practice_session_completed", {
+        game_id: game.id,
+        total_balls: results.length,
+        score_vs_par: score.scoreToPar,
+        total_strokes: score.strokes,
+      });
       toast.success("Session logged");
       router.push(`/practice?game=${game.id}`);
     } catch (err) {
+      posthog.captureException(err);
       toast.error(err instanceof Error ? err.message : "Failed to save");
       setSaving(false);
     }

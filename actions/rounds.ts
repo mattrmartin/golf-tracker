@@ -4,6 +4,7 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import { RoundInsertSchema, type RoundInsert } from "@/lib/schemas/round";
 import { createServerClient } from "@/lib/supabase/server";
 import { getDataScopeUserId, userDataTag } from "@/lib/auth/scope";
+import { getPostHogClient } from "@/lib/posthog-server";
 
 /**
  * Create a new round. Validates input with RoundInsertSchema before touching
@@ -34,6 +35,20 @@ export async function createRound(data: RoundInsert): Promise<{ id: string }> {
   // Bust this scope's cached rounds/shots so the new round shows immediately.
   revalidateTag(userDataTag(userId), { expire: 0 });
 
+  const posthog = getPostHogClient();
+  if (posthog) {
+    posthog.capture({
+      distinctId: userId,
+      event: "round_created",
+      properties: {
+        session_type: validated.session_type,
+        has_course: validated.course_id != null,
+        starting_hole: validated.starting_hole,
+      },
+    });
+    await posthog.flush();
+  }
+
   return { id: round.id };
 }
 
@@ -62,4 +77,13 @@ export async function deleteRound(id: string): Promise<void> {
   revalidatePath("/rounds");
   // Bust this scope's cached rounds/shots so the deletion is reflected at once.
   revalidateTag(userDataTag(userId), { expire: 0 });
+
+  const posthog = getPostHogClient();
+  if (posthog) {
+    posthog.capture({
+      distinctId: userId,
+      event: "round_deleted",
+    });
+    await posthog.flush();
+  }
 }

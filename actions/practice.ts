@@ -3,6 +3,7 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 import { getDataScopeUserId, userDataTag } from "@/lib/auth/scope";
 import { createServerClient } from "@/lib/supabase/server";
+import { getPostHogClient } from "@/lib/posthog-server";
 import {
   PracticeSessionInsertSchema,
   type PracticeSessionInsert,
@@ -67,6 +68,19 @@ export async function createPracticeSession(
   revalidateTag(userDataTag(userId), { expire: 0 });
   revalidatePath("/practice");
   revalidatePath(`/practice/${validated.game_id}`);
+
+  const posthog = getPostHogClient();
+  if (posthog) {
+    posthog.capture({
+      distinctId: userId,
+      event: "practice_session_saved",
+      properties: {
+        game_id: validated.game_id,
+        ball_count: validated.results.length,
+      },
+    });
+    await posthog.flush();
+  }
 
   return { id: session.id };
 }

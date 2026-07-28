@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import posthog from "posthog-js";
 import { saveShot, editShot, deleteShot, pickUpHole, clearHole } from "@/lib/shots/client";
 import {
   Sheet,
@@ -647,6 +648,11 @@ export function ShotEntryFlow({
       setHole(target);
       resetDraft();
     } else {
+      const completedHoles = Object.values(map).filter((l) => l.complete).length;
+      posthog.capture("round_logging_completed", {
+        holes_completed: completedHoles,
+        holes_conceded: Object.values(map).filter((l) => l.conceded).length,
+      });
       router.push(`/rounds/${roundId}`);
     }
   }
@@ -802,6 +808,10 @@ export function ShotEntryFlow({
     setBusy(true);
     try {
       await pickUpHole(roundId, hole);
+      posthog.capture("hole_conceded", {
+        hole,
+        shots_before_concede: prev.count,
+      });
       const map = { ...logged, [hole]: { ...prev, conceded: true } };
       setLogged(map);
       const target = nextUnfinishedHole(map, hole);
@@ -812,6 +822,7 @@ export function ShotEntryFlow({
         router.push(`/rounds/${roundId}`);
       }
     } catch (err) {
+      posthog.captureException(err);
       toast.error(err instanceof Error ? err.message : "Failed to pick up hole.");
     } finally {
       submitting.current = false;
@@ -839,6 +850,10 @@ export function ShotEntryFlow({
     setBusy(true);
     try {
       await clearHole(roundId, hole);
+      posthog.capture("hole_cleared", {
+        hole,
+        shots_cleared: prev.count,
+      });
       setLogged((m) => {
         const next = { ...m };
         delete next[hole];
@@ -852,6 +867,7 @@ export function ShotEntryFlow({
       resetDraft();
       toast.success(`Hole ${hole} cleared — start from the tee.`);
     } catch (err) {
+      posthog.captureException(err);
       toast.error(err instanceof Error ? err.message : "Failed to clear hole.");
     } finally {
       submitting.current = false;
