@@ -13,7 +13,11 @@
  * Pure over plain arrays; zero Supabase imports (D-05). Reuses core aggregation.
  */
 
-import { aggregateByRoundHole, enrichRoundHole } from "@/lib/analytics/core";
+import {
+  aggregateByRoundHole,
+  enrichRoundHole,
+  type HoleScore,
+} from "@/lib/analytics/core";
 import type { ShotRow } from "@/lib/schemas/shot";
 import type { RoundRow } from "@/lib/schemas/round";
 
@@ -48,10 +52,13 @@ export function computeBirdieBoard(
   shots: readonly ShotRow[],
   rounds: readonly Pick<RoundRow, "id" | "date">[],
   year: number | null,
+  scoreOnly: readonly HoleScore[] = [],
 ): BirdieBoard {
-  // Par + the full hole list from all-history (every hole has been played).
+  // Par + the full hole list from all-history (every hole has been played). Seed
+  // from shots, then any score-only pars for a hole shots never covered (DL-029).
   const parByHole = new Map<number, number>();
   for (const s of shots) if (!parByHole.has(s.hole)) parByHole.set(s.hole, s.par);
+  for (const h of scoreOnly) if (!parByHole.has(h.hole)) parByHole.set(h.hole, h.par);
 
   // The window's completed, non-conceded holes. `year === null` → all-time.
   const windowRoundIds = new Set(
@@ -61,11 +68,17 @@ export function computeBirdieBoard(
 
   const played = new Map<number, number>();
   const birdies = new Map<number, number>();
+  const tally = (hole: number, par: number, strokes: number) => {
+    played.set(hole, (played.get(hole) ?? 0) + 1);
+    if (strokes <= par - 1) birdies.set(hole, (birdies.get(hole) ?? 0) + 1);
+  };
   for (const rh of aggregateByRoundHole(seasonShots)) {
     if (!rh.complete || rh.conceded) continue;
-    const strokes = enrichRoundHole(rh).strokes;
-    played.set(rh.hole, (played.get(rh.hole) ?? 0) + 1);
-    if (strokes <= rh.par - 1) birdies.set(rh.hole, (birdies.get(rh.hole) ?? 0) + 1);
+    tally(rh.hole, rh.par, enrichRoundHole(rh).strokes);
+  }
+  // Score-only holes in this window (already conceded-filtered by the caller).
+  for (const h of scoreOnly) {
+    if (windowRoundIds.has(h.roundId)) tally(h.hole, h.par, h.strokes);
   }
 
   const holes: HoleBirdie[] = [...parByHole.keys()]

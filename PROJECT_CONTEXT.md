@@ -228,6 +228,35 @@ Practice games (DL-022) must never pollute round/shot analytics. The wall:
   (`purge_sandboxes`, migration 024). The owner writes real data. Each scope's
   leaderboard shows only its own sessions.
 
+### Score-only rounds — shots-optional data path (DL-029)
+
+Some rounds (member-guest, travel) get played without the time/memory to log
+shots. A **score-only round** captures just the scorecard: per-hole scores, no
+shots. It feeds **scoring** analytics (distribution, records, vs-par, birdies)
+but is **invisible to strokes-gained / shot** analytics — by construction, not
+by a filter:
+
+- **Shots are optional.** A round is `rounds.entry_mode = 'full' | 'score_only'`.
+  Full rounds derive score from shots (D-01, unchanged). Score-only rounds store
+  per-hole scores in a new `hole_scores` table (a *scoped* D-01 exception, same
+  precedent as practice games storing raw `strokes`). Migration `026`.
+- **The wall is absence of data.** A score-only round writes nothing to `shots`,
+  so every SG/shot analytic (which reads `shots`) simply can't see it — nothing
+  to skip or filter. `lib/db/holeScores.ts` is the only reader of `hole_scores`;
+  no SG/shot analytic imports it.
+- **The blend seam** is one projection, `HoleScore {roundId,hole,par,strokes}`
+  (`lib/analytics/core.ts`). Scoring reducers consume the *union* of shot-logged
+  holes (narrowed to it) and score-only holes; the stat line stays on `complete`.
+  Threaded into `computeDashboard` / `computeRoundList` / `computeBirdieBoard`
+  (all pure, D-05; conceded holes dropped by `toHoleScores`).
+- **Honesty:** score-only rounds carry a "Scorecard" badge in the rounds list and
+  a dashboard snapshot footnote ("Scoring includes N holes from scorecards…") so a
+  blank FW%/SG never reads as a real zero. Entry is a scorecard screen at
+  `/scorecard/new` (FAB → "Enter a scorecard"; pars prefilled from course setup).
+- **MVP shipped; fast-follow deferred:** the holes-table mixed columns, the
+  score-based streaks blend, and a score-only view of the round-detail page (today
+  it shows the shot ledger's "no shots yet"). See `docs/score-only-rounds-plan.md`.
+
 ### Working conventions
 
 - Sessions without a ticket: read `docs/BACKLOG.md`, propose the top

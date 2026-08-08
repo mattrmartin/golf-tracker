@@ -35,9 +35,9 @@ function shot(p: Partial<ShotRow>): ShotRow {
 }
 
 const rounds = [
-  { id: "r2", date: "2026-05-08", session_type: "Full18" as const },
-  { id: "r1", date: "2026-05-01", session_type: "Practice9" as const },
-  { id: "r3", date: "2026-04-20", session_type: "Full18" as const },
+  { id: "r2", date: "2026-05-08", session_type: "Full18" as const, entry_mode: "full" as const },
+  { id: "r1", date: "2026-05-01", session_type: "Practice9" as const, entry_mode: "full" as const },
+  { id: "r3", date: "2026-04-20", session_type: "Full18" as const, entry_mode: "full" as const },
 ];
 
 const shots: ShotRow[] = [

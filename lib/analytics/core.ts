@@ -121,6 +121,23 @@ export function isRealPutt(shot: ShotRow): boolean {
   return shot.club === "Putter" && shot.result !== "Green";
 }
 
+// ─── Score projection (DL-029) ────────────────────────────────────────────────
+
+/**
+ * The minimal per-hole score shape the *scoring* analytics need: round, hole,
+ * par, strokes. Both sources produce it — a full round's `EnrichedRoundHole`
+ * narrowed to these fields, and a score-only round's `hole_scores` row. Scoring
+ * reducers (distribution, records, vs-par, birdies) consume the union of the
+ * two; shot/SG reducers never touch it. This four-field split IS the score-only
+ * wall (see `docs/score-only-rounds-plan.md`).
+ */
+export interface HoleScore {
+  roundId: string;
+  hole: number;
+  par: number;
+  strokes: number;
+}
+
 // ─── Round-hole aggregation ───────────────────────────────────────────────────
 
 /** All shots for one (round, hole), grouped and ordered by `shot_no`. */

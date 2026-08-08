@@ -8,7 +8,11 @@
  * Layer rules: zero Supabase imports; pure over plain arrays; reuses core.
  */
 
-import { aggregateByRoundHole, enrichRoundHole } from "@/lib/analytics/core";
+import {
+  aggregateByRoundHole,
+  enrichRoundHole,
+  type HoleScore,
+} from "@/lib/analytics/core";
 import type { ShotRow } from "@/lib/schemas/shot";
 import type { RoundRow } from "@/lib/schemas/round";
 import type { SessionType } from "@/lib/constants";
@@ -17,25 +21,31 @@ export interface RoundListItem {
   id: string;
   date: string;
   sessionType: SessionType;
-  /** Total shots logged on the round (any hole, complete or not). */
+  /** How the round was entered (DL-029) — `'score_only'` rows show a badge and
+   *  never have shot-derived stats. */
+  entryMode: "full" | "score_only";
+  /** Total shots logged on the round (any hole, complete or not). 0 for score-only. */
   shotCount: number;
-  /** Number of complete holes (last shot 'Make'). */
+  /** Number of scored holes: complete shot-logged holes, or scorecard holes. */
   completeHoles: number;
-  /** Strokes summed over complete holes only. */
+  /** Strokes summed over scored holes. */
   strokes: number;
-  /** Par summed over complete holes only. */
+  /** Par summed over scored holes. */
   par: number;
-  /** `strokes - par` over complete holes. */
+  /** `strokes - par` over scored holes. */
   vsPar: number;
 }
 
 /**
  * Build the round list. Output preserves the order of `rounds` (callers pass
- * them newest-first). Rounds with no shots appear with zeroed stats.
+ * them newest-first). Full rounds derive their stats from shots; score-only
+ * rounds (DL-029) derive them from `scoreOnly` hole scores (already
+ * conceded-filtered by the caller). Rounds with neither appear zeroed.
  */
 export function computeRoundList(
   shots: readonly ShotRow[],
-  rounds: readonly Pick<RoundRow, "id" | "date" | "session_type">[],
+  rounds: readonly Pick<RoundRow, "id" | "date" | "session_type" | "entry_mode">[],
+  scoreOnly: readonly HoleScore[] = [],
 ): RoundListItem[] {
   const shotCount = new Map<string, number>();
   for (const s of shots) {
@@ -48,18 +58,23 @@ export function computeRoundList(
     par: number;
   }
   const statsByRound = new Map<string, Agg>();
+  const bump = (roundId: string, strokes: number, par: number) => {
+    let a = statsByRound.get(roundId);
+    if (!a) {
+      a = { holes: 0, strokes: 0, par: 0 };
+      statsByRound.set(roundId, a);
+    }
+    a.holes++;
+    a.strokes += strokes;
+    a.par += par;
+  };
+
   for (const e of aggregateByRoundHole(shots)
     .filter((r) => r.complete)
     .map(enrichRoundHole)) {
-    let a = statsByRound.get(e.roundId);
-    if (!a) {
-      a = { holes: 0, strokes: 0, par: 0 };
-      statsByRound.set(e.roundId, a);
-    }
-    a.holes++;
-    a.strokes += e.strokes;
-    a.par += e.par;
+    bump(e.roundId, e.strokes, e.par);
   }
+  for (const h of scoreOnly) bump(h.roundId, h.strokes, h.par);
 
   return rounds.map((r) => {
     const a = statsByRound.get(r.id);
@@ -69,6 +84,7 @@ export function computeRoundList(
       id: r.id,
       date: r.date,
       sessionType: r.session_type,
+      entryMode: r.entry_mode,
       shotCount: shotCount.get(r.id) ?? 0,
       completeHoles: a?.holes ?? 0,
       strokes,

@@ -109,19 +109,42 @@ comeback-only honesty fix). Nothing left open here — closed.
 
 ---
 
-## PLANNED — Score-only rounds (scorecard entry) (DL-029)
+## DONE — Score-only rounds (scorecard MVP) (DL-029) — 2026-08-08
 
-Blend scorecard-only rounds into the app: they feed **scoring** analytics
-(distribution, vs par, records, birdies) but are **invisible to strokes-gained /
-shot** analytics by construction — a score-only round writes nothing to `shots`,
-so SG can't see it (wall enforced by absence, not a filter). Shots become
-optional; a round is `entry_mode = 'full' | 'score_only'`. Full plan (schema,
-the one-line seam, per-surface blend table, MVP vs fast-follow, honesty labeling,
-entry UX): `docs/score-only-rounds-plan.md`. Not built.
+Blend scorecard-only rounds in: they feed **scoring** analytics (distribution,
+records, vs-par, birdies) but are **invisible to strokes-gained / shot** analytics
+by construction — a score-only round writes nothing to `shots`, so SG can't see
+it (wall = absence of data, not a filter). Shots are now optional; a round is
+`entry_mode = 'full' | 'score_only'`. Full design: `docs/score-only-rounds-plan.md`.
 
-MVP = migration (`rounds.entry_mode` + `hole_scores` table) + `lib/db/holeScores.ts`
-+ score-only entry screen (FAB third option) + blend into dashboard scoring/records,
-rounds list, birdie board. Fast-follow = the mixed-column tail (holes table, streaks).
+- **Migration `026`:** `rounds.entry_mode` (default `'full'`, Zod-only per D-02) +
+  `hole_scores` table (`round_id` FK cascade, hole/par/strokes/conceded/user_id);
+  `seed_sandbox` clones score-only rounds' scores (and now also carries
+  `shot_start`/`target_offset`, which the prior seed dropped). Applied live.
+- **Schema/db/action:** `lib/schemas/holeScore.ts`; `lib/db/holeScores.ts` (the
+  ONLY reader of `hole_scores`, cached under `userDataTag`; `toHoleScores` drops
+  conceded); `createScoreOnlyRound` in `actions/rounds.ts` (scoped, no owner gate;
+  round-delete cascades scores).
+- **Blend seam:** `HoleScore {roundId,hole,par,strokes}` in `lib/analytics/core.ts`,
+  threaded into `computeDashboard` / `computeRoundList` / `computeBirdieBoard` (pure,
+  D-05). Scoring reducers read the union; the stat line stays on `complete`. Tests
+  in `__tests__/analytics/scoreOnly.test.ts` (empty-arg parity, reaches scoring not
+  the stat line, pure-scorecard history, round-list row, birdie board).
+- **Entry + labels:** `/scorecard/new` (FAB third option "Enter a scorecard"; pars
+  prefilled from course setup, one stepper per hole, pickup toggle, running total).
+  Rounds-list "Scorecard" badge + no SG-expand; dashboard snapshot footnote.
+- tsc + lint + **227 tests** green; live-verified end-to-end (entry → 17-hole
+  scorecard with a birdie + a pickup → rounds list badge + dashboard blend +
+  footnote; SG/momentum/stat-line untouched). Test round purged from owner data.
+
+**Fast-follow (deferred, the fiddly tail):**
+- **Round-detail score-only view.** `/rounds/[id]` is shot-oriented, so a
+  score-only round reads "No shots logged yet · Add shots". After save we redirect
+  to `/rounds` to sidestep it. Make the detail page render the scorecard instead.
+- **Holes table mixed columns** (`/stats/holes`): blend the score columns; mark
+  FW/GIR/putts/SG cells "—" for score-only contribution.
+- **Streaks partial blend** (`streaks.ts`): score-based metrics (double-free,
+  bogey-free par 5) count score-only holes; shot-based ones keep skipping them.
 
 ---
 

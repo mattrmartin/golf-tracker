@@ -26,6 +26,7 @@ import {
   aggregateByRoundHole,
   enrichRoundHole,
   r2,
+  type HoleScore,
 } from "@/lib/analytics/core";
 import type { ShotRow } from "@/lib/schemas/shot";
 import type { RoundRow } from "@/lib/schemas/round";
@@ -34,7 +35,11 @@ import type { RoundRow } from "@/lib/schemas/round";
 
 export interface DashboardSnapshot {
   roundsLogged: number;
+  /** All scored holes (shot-logged + scorecard-only) — the scoring denominator. */
   holesLogged: number;
+  /** Of `holesLogged`, how many came from scorecard-only rounds (no shot detail).
+   *  Drives the honesty footnote; 0 when everything is shot-logged. */
+  scoreOnlyHoles: number;
   totalVsPar: number;
   avgVsParPerRound: number;
   avgVsParPerHole: number;
@@ -161,6 +166,7 @@ function emptyDashboard(): DashboardData {
     snapshot: {
       roundsLogged: 0,
       holesLogged: 0,
+      scoreOnlyHoles: 0,
       totalVsPar: 0,
       avgVsParPerRound: 0,
       avgVsParPerHole: 0,
@@ -190,15 +196,31 @@ function emptyDashboard(): DashboardData {
 export function computeDashboard(
   shots: readonly ShotRow[],
   rounds: readonly Pick<RoundRow, "id" | "date">[],
+  scoreOnly: readonly HoleScore[] = [],
 ): DashboardData {
   const dateOf = new Map<string, string>();
   for (const r of rounds) dateOf.set(r.id, r.date);
 
+  // Shot-logged complete holes carry the full per-hole detail (SG + stat line).
   const complete = aggregateByRoundHole(shots)
     .filter((r) => r.complete)
     .map(enrichRoundHole);
 
-  if (complete.length === 0) return emptyDashboard();
+  // The SCORING picture is the union of shot-logged holes (narrowed to a score
+  // projection) and scorecard-only holes (DL-029). Every scoring reducer below
+  // reads `scoreHoles`; the stat line (FW/GIR/putts) stays on `complete` — the
+  // score-only wall. `scoreOnly` is already conceded-filtered by the caller.
+  const scoreHoles: HoleScore[] = [
+    ...complete.map((e) => ({
+      roundId: e.roundId,
+      hole: e.hole,
+      par: e.par,
+      strokes: e.strokes,
+    })),
+    ...scoreOnly,
+  ];
+
+  if (scoreHoles.length === 0) return emptyDashboard();
 
   // ── Aggregate by round ──
   interface RoundAgg {
@@ -210,7 +232,7 @@ export function computeDashboard(
     vsPar: number;
   }
   const byRoundMap = new Map<string, RoundAgg>();
-  for (const e of complete) {
+  for (const e of scoreHoles) {
     let ra = byRoundMap.get(e.roundId);
     if (!ra) {
       ra = {
@@ -231,26 +253,38 @@ export function computeDashboard(
   for (const ra of byRound) ra.vsPar = ra.strokes - ra.par;
   byRound.sort((a, b) => dateKey(b.date) - dateKey(a.date)); // newest first
 
-  // ── Snapshot ──
-  const totalStrokes = complete.reduce((s, r) => s + r.strokes, 0);
-  const totalPar = complete.reduce((s, r) => s + r.par, 0);
+  // ── Snapshot (scoring — union) ──
+  const totalStrokes = scoreHoles.reduce((s, r) => s + r.strokes, 0);
+  const totalPar = scoreHoles.reduce((s, r) => s + r.par, 0);
   const totalVsPar = totalStrokes - totalPar;
 
-  // ── Stat line ──
-  const par45 = complete.filter((r) => r.par >= 4);
-  const fwPct =
-    par45.length > 0
-      ? par45.filter((r) => r.teeResult === "Fairway").length / par45.length
-      : null;
-  const girPct = complete.filter((r) => r.gir).length / complete.length;
-  const totalPutts = complete.reduce((s, r) => s + r.putts, 0);
-  const threePuttRate =
-    complete.filter((r) => r.putts >= 3).length / complete.length;
-  const girMissed = complete.filter((r) => !r.gir);
-  const scramblePct =
-    girMissed.length > 0
-      ? girMissed.filter((r) => r.strokes <= r.par).length / girMissed.length
-      : null;
+  // ── Stat line (shot-logged holes only — the score-only wall) ──
+  // Built solely from `complete`; a pure-scorecard history leaves it empty
+  // rather than dividing by zero.
+  const statLine: DashboardStatLine =
+    complete.length > 0
+      ? (() => {
+          const par45 = complete.filter((r) => r.par >= 4);
+          const girMissed = complete.filter((r) => !r.gir);
+          const totalPutts = complete.reduce((s, r) => s + r.putts, 0);
+          return {
+            fwPct:
+              par45.length > 0
+                ? par45.filter((r) => r.teeResult === "Fairway").length /
+                  par45.length
+                : null,
+            girPct: complete.filter((r) => r.gir).length / complete.length,
+            scramblePct:
+              girMissed.length > 0
+                ? girMissed.filter((r) => r.strokes <= r.par).length /
+                  girMissed.length
+                : null,
+            avgPutts: r2(totalPutts / complete.length),
+            threePuttPct:
+              complete.filter((r) => r.putts >= 3).length / complete.length,
+          };
+        })()
+      : { fwPct: null, girPct: 0, scramblePct: null, avgPutts: 0, threePuttPct: 0 };
 
   // ── Best hole (lowest cumulative vs par; D-07) — a record, not a prescription ──
   interface HoleAgg {
@@ -261,7 +295,7 @@ export function computeDashboard(
     n: number;
   }
   const byHoleMap = new Map<number, HoleAgg>();
-  for (const e of complete) {
+  for (const e of scoreHoles) {
     let h = byHoleMap.get(e.hole);
     if (!h) {
       h = { hole: e.hole, par: e.par, strokes: 0, parTotal: 0, n: 0 };
@@ -296,8 +330,8 @@ export function computeDashboard(
     byRound.length > 0
       ? byRound.reduce((w, r) => (r.vsPar > w.vsPar ? r : w))
       : null;
-  const birdies = complete.filter((r) => r.strokes === r.par - 1).length;
-  const eagles = complete.filter((r) => r.strokes <= r.par - 2).length;
+  const birdies = scoreHoles.filter((r) => r.strokes === r.par - 1).length;
+  const eagles = scoreHoles.filter((r) => r.strokes <= r.par - 2).length;
 
   const toRecord = (r: RoundAgg | null): RoundRecord | null =>
     r ? { roundId: r.roundId, holes: r.holes, strokes: r.strokes, vsPar: r.vsPar } : null;
@@ -305,19 +339,14 @@ export function computeDashboard(
   return {
     snapshot: {
       roundsLogged: byRound.length,
-      holesLogged: complete.length,
+      holesLogged: scoreHoles.length,
+      scoreOnlyHoles: scoreOnly.length,
       totalVsPar,
       avgVsParPerRound: r2(totalVsPar / byRound.length),
-      avgVsParPerHole: r2(totalVsPar / complete.length),
+      avgVsParPerHole: r2(totalVsPar / scoreHoles.length),
     },
-    statLine: {
-      fwPct,
-      girPct,
-      scramblePct,
-      avgPutts: r2(totalPutts / complete.length),
-      threePuttPct: threePuttRate,
-    },
-    scoringShape: computeScoringShape(complete),
+    statLine,
+    scoringShape: computeScoringShape(scoreHoles),
     recentRounds: byRound.slice(0, 5).map((r) => ({
       date: r.date,
       roundId: r.roundId,

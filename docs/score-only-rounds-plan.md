@@ -2,7 +2,9 @@
 
 > Blend scorecard-only rounds into the app: they feed **scoring** analytics but
 > are **invisible to strokes-gained / shot** analytics. Written so a cold session
-> can act on it. Status: **planned, not built.**
+> can act on it. Status: **MVP shipped 2026-08-08** (migration 026, entry screen,
+> dashboard/rounds-list/birdie-board blend). Fast-follow tail still open — see the
+> "Recommended cut" and DL-029 in `docs/BACKLOG.md`.
 
 ## The problem
 

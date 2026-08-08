@@ -3,6 +3,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { getAllShots } from "@/lib/db/shots";
 import { getAllRounds } from "@/lib/db/rounds";
+import { getAllHoleScores, toHoleScores } from "@/lib/db/holeScores";
 import { computeDashboard } from "@/lib/analytics/dashboard";
 import { computeStreaks } from "@/lib/analytics/streaks";
 import { computeBirdieBoard } from "@/lib/analytics/birdies";
@@ -17,8 +18,14 @@ export const dynamic = "force-dynamic";
 
 export default async function Home() {
   // Reads go through lib/db in Server Components; analytics are pure.
-  const [shots, rounds] = await Promise.all([getAllShots(), getAllRounds()]);
-  const data = computeDashboard(shots, rounds);
+  const [shots, rounds, holeScoreRows] = await Promise.all([
+    getAllShots(),
+    getAllRounds(),
+    getAllHoleScores(),
+  ]);
+  // Score-only holes (DL-029) feed the scoring analytics; conceded holes dropped.
+  const scoreOnly = toHoleScores(holeScoreRows);
+  const data = computeDashboard(shots, rounds, scoreOnly);
   const { sg, leaks, momentum, recentForm } = await getDashboardSG({ shots, rounds });
   const streaks = computeStreaks(shots, rounds);
   // Seasonal: Hayden Lake runs April→October, so a year is one season. Build an
@@ -27,11 +34,11 @@ export default async function Home() {
     (a, b) => b - a,
   );
   const birdieBoards = [
-    { key: "all", label: "All time", board: computeBirdieBoard(shots, rounds, null) },
+    { key: "all", label: "All time", board: computeBirdieBoard(shots, rounds, null, scoreOnly) },
     ...seasonYears.map((y) => ({
       key: String(y),
       label: String(y),
-      board: computeBirdieBoard(shots, rounds, y),
+      board: computeBirdieBoard(shots, rounds, y, scoreOnly),
     })),
   ];
 

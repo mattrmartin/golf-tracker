@@ -2,6 +2,10 @@
 
 import { revalidatePath, revalidateTag } from "next/cache";
 import { RoundInsertSchema, type RoundInsert } from "@/lib/schemas/round";
+import {
+  ScoreOnlyRoundInsertSchema,
+  type ScoreOnlyRoundInsert,
+} from "@/lib/schemas/holeScore";
 import { createServerClient } from "@/lib/supabase/server";
 import { getDataScopeUserId, userDataTag } from "@/lib/auth/scope";
 import { getPostHogClient } from "@/lib/posthog-server";
@@ -53,8 +57,78 @@ export async function createRound(data: RoundInsert): Promise<{ id: string }> {
 }
 
 /**
- * Delete a round and all of its shots. Shots are removed by the
- * `on delete cascade` FK (migration 002), so this is a single delete.
+ * Create a score-only round (DL-029): a `rounds` row with
+ * `entry_mode = 'score_only'` plus one `hole_scores` row per scored hole. No
+ * shots are written, so the round is invisible to strokes-gained / shot
+ * analytics by construction — it feeds scoring analytics only.
+ *
+ * Scoped to the caller like `createRound` (owner → real data; visitor → their
+ * sandbox), no owner gate. Validates the payload, inserts the round, then the
+ * hole rows; on a hole-insert failure the round is cleaned up so a half-written
+ * scorecard can't linger. Throws on any failure — never silent.
+ */
+export async function createScoreOnlyRound(
+  data: ScoreOnlyRoundInsert,
+): Promise<{ id: string }> {
+  const userId = await getDataScopeUserId();
+  const validated = ScoreOnlyRoundInsertSchema.parse(data);
+
+  const supabase = createServerClient();
+
+  const { data: round, error: roundErr } = await supabase
+    .from("rounds")
+    .insert({
+      user_id: userId,
+      date: validated.date,
+      // Written silently, like full rounds (D-13) — the column/readers need it.
+      session_type: "Full18",
+      entry_mode: "score_only",
+      course_id: validated.course_id ?? null,
+      tee_id: validated.tee_id ?? null,
+    })
+    .select("id")
+    .single();
+
+  if (roundErr) {
+    throw new Error(`Failed to create scorecard round: ${roundErr.message}`);
+  }
+
+  const rows = validated.holes.map((h) => ({
+    round_id: round.id,
+    user_id: userId,
+    hole: h.hole,
+    par: h.par,
+    strokes: h.strokes,
+    conceded: h.conceded,
+  }));
+  const { error: holesErr } = await supabase.from("hole_scores").insert(rows);
+  if (holesErr) {
+    // Best-effort cleanup so a round with no scores can't linger in the list.
+    await supabase.from("rounds").delete().eq("id", round.id).eq("user_id", userId);
+    throw new Error(`Failed to save hole scores: ${holesErr.message}`);
+  }
+
+  revalidatePath("/");
+  revalidatePath("/rounds");
+  revalidateTag(userDataTag(userId), { expire: 0 });
+
+  const posthog = getPostHogClient();
+  if (posthog) {
+    posthog.capture({
+      distinctId: userId,
+      event: "score_only_round_created",
+      properties: { holes: validated.holes.length },
+    });
+    await posthog.flush();
+  }
+
+  return { id: round.id };
+}
+
+/**
+ * Delete a round and all of its shots. Shots (migration 002) and any
+ * score-only `hole_scores` (migration 026) are removed by their
+ * `on delete cascade` FKs, so this is a single delete for both round kinds.
  * Throws on DB error. Cache: revalidates '/' (dashboard) and '/rounds'.
  */
 export async function deleteRound(id: string): Promise<void> {

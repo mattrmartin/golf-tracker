@@ -32,6 +32,7 @@ import {
   ChartNoAxesColumn,
   Settings,
   Target,
+  ClipboardList,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -66,6 +67,7 @@ function isFocusedFlow(pathname: string): boolean {
   return (
     /^\/rounds\/[^/]+\/log\/?$/.test(pathname) ||
     pathname === "/rounds/new" ||
+    pathname === "/scorecard/new" ||
     /^\/practice\/[^/]+\/new\/?$/.test(pathname)
   );
 }
@@ -151,6 +153,13 @@ function StartMenu() {
               icon={FlagTriangleRight}
               label="Log a round"
               sub="Tap through 18 holes from memory"
+              onSelect={() => setOpen(false)}
+            />
+            <StartMenuItem
+              href="/scorecard/new"
+              icon={ClipboardList}
+              label="Enter a scorecard"
+              sub="Scores only · no shot detail"
               onSelect={() => setOpen(false)}
             />
             <StartMenuItem

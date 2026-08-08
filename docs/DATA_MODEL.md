@@ -12,6 +12,7 @@ collect and how we display it.
 
 ### Per round (once)
 - **Date**, **Session type** (`18 Holes` / `Practice 9` / `Practice 6` / `Practice 3`), optional **Notes**, optional **Course**, optional **Tee**.
+- **Entry mode** (`full` / `score_only`, DL-029). A `full` round is shot-logged (everything below). A `score_only` round is a scorecard: per-hole scores only, no shots — it feeds scoring analytics (distribution, records, vs-par, birdies) but is invisible to strokes-gained / shot stats (it writes nothing to `shots`). Score-only holes live in `hole_scores` (`round_id, hole, par, strokes, conceded, user_id`); conceded holes are stored but excluded from scoring. Entered at `/scorecard/new`.
 
 ### Per shot (the core loop)
 Entered via a wizard, one shot at a time. Fields collected:

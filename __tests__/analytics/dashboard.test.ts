@@ -81,6 +81,7 @@ describe("dashboard — snapshot", () => {
     expect(dash.snapshot).toEqual({
       roundsLogged: 2,
       holesLogged: 4,
+      scoreOnlyHoles: 0, // no scorecard rounds in this fixture (DL-029)
       totalVsPar: 3, // (4+6) + (5+3) - (8 + 7) = 18 - 15
       avgVsParPerRound: 1.5, // 3 / 2
       avgVsParPerHole: 0.75, // 3 / 4

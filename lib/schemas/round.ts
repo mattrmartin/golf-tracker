@@ -37,6 +37,13 @@ export const RoundInsertSchema = z.object({
 
   /** Optional tee played from. */
   tee_id: uuidString.nullish(),
+
+  /** How the round was entered (DL-029). `'full'` = shot-logged (everything,
+   *  as today). `'score_only'` = scorecard entry, per-hole scores in
+   *  `hole_scores`, no shots — feeds scoring analytics only, invisible to SG.
+   *  Defaults to `'full'` so every existing caller is unchanged. Enforced by
+   *  Zod only (D-02), no DB CHECK. */
+  entry_mode: z.enum(["full", "score_only"]).default("full"),
 });
 
 export type RoundInsert = z.infer<typeof RoundInsertSchema>;

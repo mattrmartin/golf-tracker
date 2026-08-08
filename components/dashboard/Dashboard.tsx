@@ -167,6 +167,14 @@ export function Dashboard({
             <DuoRow label="3-Putt %" value={fmtPct(statLine.threePuttPct)} />
           </div>
         </div>
+        {snapshot.scoreOnlyHoles > 0 && (
+          <p className="col-span-2 mt-3 text-[11px] leading-snug text-muted-foreground">
+            Scoring includes {snapshot.scoreOnlyHoles} hole
+            {snapshot.scoreOnlyHoles === 1 ? "" : "s"} from scorecards (no shot
+            detail — the stat line, strokes gained and “what to work on” cover
+            shot-logged holes only).
+          </p>
+        )}
       </section>
 
       <Section title="Recent rounds">
