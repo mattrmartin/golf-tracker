@@ -109,6 +109,22 @@ comeback-only honesty fix). Nothing left open here — closed.
 
 ---
 
+## PLANNED — Score-only rounds (scorecard entry) (DL-029)
+
+Blend scorecard-only rounds into the app: they feed **scoring** analytics
+(distribution, vs par, records, birdies) but are **invisible to strokes-gained /
+shot** analytics by construction — a score-only round writes nothing to `shots`,
+so SG can't see it (wall enforced by absence, not a filter). Shots become
+optional; a round is `entry_mode = 'full' | 'score_only'`. Full plan (schema,
+the one-line seam, per-surface blend table, MVP vs fast-follow, honesty labeling,
+entry UX): `docs/score-only-rounds-plan.md`. Not built.
+
+MVP = migration (`rounds.entry_mode` + `hole_scores` table) + `lib/db/holeScores.ts`
++ score-only entry screen (FAB third option) + blend into dashboard scoring/records,
+rounds list, birdie board. Fast-follow = the mixed-column tail (holes table, streaks).
+
+---
+
 ## NEXT — Hayden Lake career: earned-milestone ladder (DL-026)
 
 Lane 3 (break the wall). Shipped decision 2026-06-28. Consolidate the currently
